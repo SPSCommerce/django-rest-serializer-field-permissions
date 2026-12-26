@@ -6,17 +6,44 @@
 django-rest-serializer-field-permissions
 =============
 
+Security scope
+--------------
+
+This library filters *output fields*; it does not enforce write permissions or
+replace DRF view/object permissions. Permission checks receive the request, not
+the view or serialized object, so do not use them for object-specific access.
+ModelSerializer auto-generated fields (including relations) are ordinary DRF
+fields and have no permission check. Declare every output field explicitly
+with a permission-aware field and `permission_classes`, using `AllowAny()`
+only for fields that are intentionally public. Fields not supported by the
+provided wrappers (including relation, UUID, duration, IP, dict and file path
+fields) require a custom field mixed with `PermissionMixin` or another
+serializer-level authorization strategy. Nested serializers need their own
+field permission checks. Review both serializer output and API writes when
+using this library.
+
+**Upgrade note:** serializers using `FieldPermissionSerializerMixin` now raise
+an error on fields without `check_permission`. Fields with no permissions are
+removed, and custom permissions inheriting the base class deny by default.
+Audit all existing serializers before upgrading and explicitly mark public
+fields with `AllowAny()`.
+
 Add field-by-field permission classes to your serializer fields that look like this:
 
 ```python
-  class PersonSerializer(FieldPermissionSerializerMixin, LookupModelSerializer):
+  from rest_framework import serializers
+  from rest_framework_serializer_field_permissions import fields
+  from rest_framework_serializer_field_permissions.permissions import AllowAny, IsAuthenticated
+  from rest_framework_serializer_field_permissions.serializers import FieldPermissionSerializerMixin
+
+  class PersonSerializer(FieldPermissionSerializerMixin, serializers.Serializer):
 
       # Only allow authenticated users to retrieve family and given names
-      family_names = serializers.CharField(permission_classes=(IsAuthenticated(), ))
-      given_names = serializers.CharField(permission_classes=(IsAuthenticated(), ))
+      family_names = fields.CharField(permission_classes=(IsAuthenticated(), ))
+      given_names = fields.CharField(permission_classes=(IsAuthenticated(), ))
       
       # Allow all users to retrieve nick name
-      nick_name = serializers.CharField(permission_classes=(AllowAll(), ))
+      nick_name = fields.CharField(permission_classes=(AllowAny(), ))
 
 ```
 
@@ -65,15 +92,17 @@ from rest_framework import routers, serializers, viewsets
 
 from rest_framework_serializer_field_permissions import fields                                      # <--
 from rest_framework_serializer_field_permissions.serializers import FieldPermissionSerializerMixin  # <--
-from rest_framework_serializer_field_permissions.permissions import IsAuthenticated                 # <--
+from rest_framework_serializer_field_permissions.permissions import AllowAny, IsAuthenticated       # <--
 
 # Serializers define the API representation.
-class UserSerializer(FieldPermissionSerializerMixin, serializers.HyperlinkedModelSerializer):       # <--
+class UserSerializer(FieldPermissionSerializerMixin, serializers.ModelSerializer):       # <--
     class Meta:
         model = User
-        fields = ('url', 'username', 'email', 'is_staff')
+        fields = ('username', 'email', 'is_staff')
 
+    username = fields.CharField(permission_classes=(AllowAny(), ))                                  # <--
     email = fields.EmailField(permission_classes=(IsAuthenticated(), ))                             # <--
+    is_staff = fields.BooleanField(permission_classes=(AllowAny(), ))                               # <--
 
 # ViewSets define the view behavior.
 class UserViewSet(viewsets.ModelViewSet):
@@ -101,7 +130,7 @@ Alternately, you could have restricted retrieve access to the `username` field w
     username = fields.CharField(permission_classes=(IsAuthenticated(), ))
 ```
 
-You can define your own permissions classes that operate on any aspect of the incoming `request`, and you can specify multiple r`permission_classes` on a field: all provided permissions must be satisfied for the visitor to retrieve the given field.
+You can define your own permissions classes that operate on any aspect of the incoming `request`, and you can specify multiple `permission_classes` on a field: all provided permissions must be satisfied for the visitor to retrieve the given field.
 
 Use
 ---
@@ -125,22 +154,24 @@ Add the application to your `INSTALLED_APPS`:
 ### Adding Permissions
 
 In your serializers, mix `FieldPermissionSerializerMixin` into your serializer classes, as the left-most parent. The fields
-provided by `rest_framework_serializer_field_permissions.fields` accept `permission_classes` which operate in typical
-DRF fashion:
+provided by `rest_framework_serializer_field_permissions.fields` accept `permission_classes` as a sequence of
+permission instances:
 
 ```python
   from rest_framework import serializers
   
   from rest_framework_serializer_field_permissions import fields
   from rest_framework_serializer_field_permissions.serializers import FieldPermissionSerializerMixin
-  from rest_framework_serializer_field_permissions.permissions import IsAuthenticated
+  from rest_framework_serializer_field_permissions.permissions import AllowAny, IsAuthenticated
 
-  class UserSerializer(FieldPermissionSerializerMixin, serializers.HyperlinkedModelSerializer):
+  class UserSerializer(FieldPermissionSerializerMixin, serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ('url', 'username', 'email', 'is_staff')
+        fields = ('username', 'email', 'is_staff')
 
+    username = fields.CharField(permission_classes=(AllowAny(), ))
     email = fields.EmailField(permission_classes=(IsAuthenticated(), ))
+    is_staff = fields.BooleanField(permission_classes=(AllowAny(), ))
 
 ```
 

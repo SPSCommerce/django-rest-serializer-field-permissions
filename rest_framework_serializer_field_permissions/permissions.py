@@ -23,7 +23,7 @@ class BaseFieldPermission(object):
         Return true if permission is granted, return false if permission is
         denied.
         """
-        return True
+        return False
 
 
 class AllowAny(BaseFieldPermission):

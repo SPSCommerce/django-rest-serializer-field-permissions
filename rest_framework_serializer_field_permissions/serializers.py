@@ -24,11 +24,18 @@ class FieldPermissionSerializerMixin(object):
 
         if request is None:
             raise RuntimeError(
-                "Request object not available. Did you forget to add the rest_framework_serializer_field_permissions "
-                "middleware? See https://github.com/InterSIS/django-rest-serializer-field-permissions ")
+                "Request object not available. Pass a request in the serializer context "
+                "when using FieldPermissionSerializerMixin.")
+
+        unprotected = [name for name, field in ret.items()
+                       if not callable(getattr(field, 'check_permission', None))]
+        if unprotected:
+            raise RuntimeError(
+                'Fields without permission checks: {}. Use permission-aware fields and '
+                'explicit permission_classes (AllowAny for public fields).'.format(', '.join(unprotected)))
 
         forbidden_field_names = [
-            field_name for field_name, field in ret.items() if hasattr(field, 'check_permission') and (not field.check_permission(request))
+            field_name for field_name, field in ret.items() if not field.check_permission(request)
         ]
 
         for field_name in forbidden_field_names:

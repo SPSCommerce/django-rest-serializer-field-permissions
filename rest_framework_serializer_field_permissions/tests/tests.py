@@ -5,13 +5,19 @@ from django.test import TestCase, RequestFactory
 
 from rest_framework import serializers
 
-from rest_framework_serializer_field_permissions.permissions import AllowAny, AllowNone, IsAuthenticated
-from rest_framework_serializer_field_permissions.fields import BooleanField, IntegerField, SerializerPermissionMixin
+from rest_framework_serializer_field_permissions.permissions import BaseFieldPermission, AllowAny, AllowNone, IsAuthenticated
+from rest_framework_serializer_field_permissions.fields import BooleanField, CharField, IntegerField, SerializerPermissionMixin
 from rest_framework_serializer_field_permissions.serializers import FieldPermissionSerializerMixin
 from test_app.models import Album, Track
 
 
 class PermissionTests(TestCase):
+    def test_base_permission_denies_by_default(self):
+        class MissingOverride(BaseFieldPermission):
+            pass
+
+        self.assertFalse(MissingOverride().has_permission({}))
+
     def test_allow_any(self):
         permission = AllowAny()
 
@@ -39,6 +45,7 @@ class FieldTests(TestCase):
         field = BooleanField()
         self.assertTrue(hasattr(field, "permission_classes"))
         self.assertEqual(len(field.permission_classes), 0)
+        self.assertFalse(field.check_permission({}))
 
         field = BooleanField(permission_classes=(AllowAny(), AllowNone()))
         self.assertTrue(hasattr(field, "permission_classes"))
@@ -79,6 +86,9 @@ class FieldTests(TestCase):
 
 
 class TrackSerializer(SerializerPermissionMixin, serializers.ModelSerializer):
+    order = CharField(permission_classes=(AllowAny(),))
+    title = CharField(permission_classes=(AllowAny(),))
+
     class Meta:
         model = Track
         fields = ('order', 'title')
@@ -96,6 +106,8 @@ class SerializerFieldTests(TestCase):
 
     def get_album_serializer(self, _tracks):
         class AlbumSerializer(FieldPermissionSerializerMixin, serializers.ModelSerializer):
+            album_name = CharField(permission_classes=(AllowAny(),))
+            artist = CharField(permission_classes=(AllowAny(),))
             tracks = _tracks
 
             class Meta:
@@ -129,6 +141,8 @@ class SerializerFieldTests(TestCase):
 
 
 class TrackPermissionSerializer(SerializerPermissionMixin, FieldPermissionSerializerMixin, serializers.ModelSerializer):
+    order = CharField(permission_classes=(AllowAny(),))
+    title = CharField(permission_classes=(AllowAny(),))
     duration = IntegerField(permission_classes=(IsAuthenticated(), ))
 
     class Meta:
@@ -137,7 +151,9 @@ class TrackPermissionSerializer(SerializerPermissionMixin, FieldPermissionSerial
 
 
 class AlbumNestedSerializer(FieldPermissionSerializerMixin, serializers.ModelSerializer):
-    tracks = TrackPermissionSerializer(many=True)
+    album_name = CharField(permission_classes=(AllowAny(),))
+    artist = CharField(permission_classes=(AllowAny(),))
+    tracks = TrackPermissionSerializer(many=True, permission_classes=(AllowAny(),))
 
     class Meta:
         model = Album
@@ -166,3 +182,29 @@ class NestedSerializerTests(TestCase):
         self.request.user = AnonymousUser()
         album_serializer = AlbumNestedSerializer(instance=self.album, context={'request': self.request})
         self.assertFalse('duration' in album_serializer.data['tracks'][0])
+
+
+class StrictSerializerTests(TestCase):
+    def test_undeclared_model_field_is_rejected(self):
+        class UnsafeSerializer(FieldPermissionSerializerMixin, serializers.ModelSerializer):
+            class Meta:
+                model = Album
+                fields = ('album_name',)
+
+        serializer = UnsafeSerializer(context={'request': {}})
+        with self.assertRaisesRegex(RuntimeError, 'album_name'):
+            serializer.fields
+
+    def test_plain_declared_field_is_rejected(self):
+        class UnsafeSerializer(FieldPermissionSerializerMixin, serializers.Serializer):
+            public = serializers.CharField()
+
+        with self.assertRaisesRegex(RuntimeError, 'public'):
+            UnsafeSerializer(context={'request': {}}).fields
+
+    def test_empty_permissions_hide_field(self):
+        class SafeSerializer(FieldPermissionSerializerMixin, serializers.Serializer):
+            hidden = CharField()
+            public = CharField(permission_classes=(AllowAny(),))
+
+        self.assertEqual(list(SafeSerializer(context={'request': {}}).fields), ['public'])

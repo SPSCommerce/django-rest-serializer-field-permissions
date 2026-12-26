@@ -31,7 +31,9 @@ class PermissionMixin(object):
         Check this field's permissions to determine whether or not it may be
         shown.
         """
-        return all((permission.has_permission(request) for permission in self.permission_classes))
+        return bool(self.permission_classes) and all(
+            permission.has_permission(request) for permission in self.permission_classes
+        )
 
 
 # TODO: docstring
